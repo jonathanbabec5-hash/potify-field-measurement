@@ -42,6 +42,17 @@ Seven tests passed against the in-memory SQLite fixture, covering consent, deliv
 node --test tests/field-tracking.test.mjs
 ```
 
+### High Life campaign links
+
+The Worker also supports two fixed redirects to the High Life GitHub repository. Both share the same destination. After applying `drizzle/0001_high_life_daily.sql` on the host that runs this Worker, route these paths to it.
+
+| Draft channel | Path |
+| --- | --- |
+| X | `/go/high-life/x` |
+| Telegram | `/go/high-life/telegram` |
+
+The owner CSV at `/go/high-life/report.csv` shows the last 28 Eastern calendar days. Each qualifying GET adds one request, including repeat requests or a shared link opened on another channel. Only the date, link channel and aggregate count are stored. The route does not set a cookie. Known previews, QA, staff, HEAD requests and privacy signals are excluded. If storage is unavailable, the redirect still works and affected clicks are unmeasured. Production deployment, the gateway protecting identity headers, and the public hostname must be verified before distributing these paths.
+
 ### Release scope
 
 No visitor rows, private reports or production authentication bindings are included. potify-first-cycle at `7bc29685d6decd1f3d1bbbb0216f837bc7701a51`. Worker, D1 migration and original delivery tests. Use only behind a trusted authenticated edge that strips client-supplied identity headers. The fixture uses an in-memory database.

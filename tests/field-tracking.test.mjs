@@ -16,6 +16,7 @@ const owner={'oai-authenticated-user-id':'fixture-owner','oai-authenticated-user
 function setup() {
   const sql=new DatabaseSync(':memory:'); sql.exec('PRAGMA foreign_keys=ON');
   sql.exec(fixtureRead('drizzle/0000_field_delivery.sql').toString());
+  sql.exec(fixtureRead('drizzle/0001_high_life_daily.sql').toString());
   const prepare=(q,args=[])=>({
     bind(...values){return prepare(q,values);},
     async first(){return sql.prepare(q).get(...args);},
@@ -34,9 +35,9 @@ function setup() {
     if(new URL(req.url).pathname==='/edition-files/field-card-01.pdf')return badAsset?new Response('wrong',{status:404}):new Response(bytes,{headers:{'Content-Type':'application/pdf'}});
     return new Response('known static route');
   }}};
-  function fetchPath(path,opts={}) {
+  function fetchPath(path,opts={},ctx) {
     const headers={'User-Agent':'Mozilla/5.0 iPhone',...(opts.headers||{})};
-    return app.fetch(new Request(new URL(path,origin),{...opts,headers}),env);
+    return app.fetch(new Request(new URL(path,origin),{...opts,headers}),env,ctx);
   }
   async function choice(which,query='',cookie='',headers={}) {
     return fetchPath(field+'privacy'+query,{method:'POST',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded',Cookie:cookie,...headers},body:'choice='+which});
@@ -148,4 +149,76 @@ test('campaign links retain allowlisted attribution through a card visit before 
   assert.equal(supplied.includes('private-note'),false);
   const first=await f.grant(x);
   const second=await f.choice('on',x,first);assert.equal(second.headers.get('set-cookie'),null);
+});
+
+test('High Life channel requests stay anonymous and redirect to the fixed repository', async () => {
+  const f = setup();
+  const path = '/go/high-life/';
+  const target = 'https://github.com/jonathanbabec5-hash/Potify';
+  const requests = ['/x', '/x?url=https://example.org', '/telegram?source=x'].map(s => f.fetchPath(path + s.slice(1)));
+  for (const res of await Promise.all(requests)) {
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get('location'), target);
+    assert.equal(res.headers.get('set-cookie'), null);
+  }
+  for (const options of [{method: 'HEAD'}, {headers: owner}, {headers: {DNT: '1'}},
+    {headers: {'Sec-GPC': '1'}}, {headers: {'User-Agent': 'TelegramBot/1'}},
+    {headers: {Purpose: 'prefetch'}}, {headers: {'X-Potify-Internal': '1'}}]) {
+    assert.equal((await f.fetchPath(path + 'x', options)).headers.get('location'), target);
+  }
+  await f.fetchPath(path + 'telegram?qa=1');
+  assert.equal((await f.fetchPath(path + 'mastodon')).status, 404);
+  assert.equal((await f.fetchPath(path + 'x', {method: 'POST'})).status, 405);
+  assert.deepEqual(f.rows('SELECT * FROM high_life_daily ORDER BY channel'),
+    [{day_et: '2026-11-23', channel: 'telegram', requests: 1}, {day_et: '2026-11-23', channel: 'x', requests: 2}]);
+  assert.deepEqual(f.rows('SELECT * FROM field_readers'), []);
+  assert.deepEqual(f.rows('SELECT * FROM field_sessions'), []);
+  assert.deepEqual(f.rows('SELECT * FROM field_private_daily'), []);
+});
+
+test('High Life reporting is owner-only and loss of telemetry cannot block the redirect', async () => {
+  const f = setup();
+  const prefix = '/go/high-life/';
+  const report = prefix + 'report.csv';
+  assert.equal((await f.fetchPath(report)).status, 303);
+  assert.equal((await f.fetchPath(report, {headers: {'oai-authenticated-user-id': 'another-reader'}})).status, 403);
+  await f.fetchPath(prefix + 'x');
+  const result = await f.fetchPath(report, {headers: owner});
+  assert.equal(result.status, 200);
+  assert.equal(await result.text(), 'date_et,channel,redirect_requests\r\n2026-11-23,x,1\r\n');
+  f.tick(62 * 86400);
+  await f.fetchPath(prefix + 'telegram');
+  assert.deepEqual(f.rows('SELECT channel,requests FROM high_life_daily'), [{channel: 'telegram', requests: 1}]);
+  f.env.DB = null;
+  assert.equal((await f.fetchPath(report, {headers: owner})).status, 503);
+  assert.equal((await f.fetchPath(prefix + 'telegram')).headers.get('location'), 'https://github.com/jonathanbabec5-hash/Potify');
+});
+
+test('slow counters finish in the background after each High Life redirect', async () => {
+  const f = setup();
+  const original = f.env.DB;
+  let resume;
+  const hold = new Promise(resolve => { resume = resolve; });
+  f.env.DB = {...original, async batch(statements) {
+    await hold;
+    return original.batch(statements);
+  }};
+  const pending = [];
+  const ctx = {waitUntil(task) { pending.push(task); }};
+  try {
+    for (const channel of ['x', 'telegram']) {
+      const response = await Promise.race([
+        f.fetchPath('/go/high-life/' + channel, {}, ctx),
+        new Promise(resolve => setImmediate(() => resolve(null)))
+      ]);
+      assert.equal(response?.status, 303, 'navigation must finish before the database responds');
+    }
+    assert.equal(pending.length, 2);
+    assert.deepEqual(f.rows('SELECT * FROM high_life_daily'), []);
+  } finally {
+    resume();
+    await Promise.all(pending);
+  }
+  assert.deepEqual(f.rows('SELECT channel,requests FROM high_life_daily ORDER BY channel'),
+    [{channel: 'telegram', requests: 1}, {channel: 'x', requests: 1}]);
 });
