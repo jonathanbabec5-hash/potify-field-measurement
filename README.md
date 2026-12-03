@@ -48,8 +48,8 @@ The public First Cycle host serves two fixed links to the same High Life GitHub 
 
 | Channel | Published link |
 | --- | --- |
-| X | [High Life on X](https://potify-first-cycle.wile-e-coyot.chatgpt.site/go/high-life/x) |
-| Telegram | [High Life on Telegram](https://potify-first-cycle.wile-e-coyot.chatgpt.site/go/high-life/telegram) |
+| X | [Game link for X posts](https://potify-first-cycle.wile-e-coyot.chatgpt.site/go/high-life/x) |
+| Telegram | [Game link for Telegram posts](https://potify-first-cycle.wile-e-coyot.chatgpt.site/go/high-life/telegram) |
 
 The [owner CSV](https://potify-first-cycle.wile-e-coyot.chatgpt.site/go/high-life/report.csv) shows the last 28 Eastern calendar days. Each qualifying GET adds one request, including repeat requests or a shared link opened on another channel. Only the date, link channel and aggregate count are stored. The route does not set a cookie. Known previews, QA, staff, HEAD requests and privacy signals are excluded. If storage is unavailable, the redirect still works and affected clicks are unmeasured. On December 3, 2026, QA-excluded requests to both published links returned 303 to the game repository. The hosted database contained `high_life_daily`, and a signed-out report request required sign-in. The isolated owner fixture exported two X requests and one Telegram request. That result describes synthetic traffic.
 
