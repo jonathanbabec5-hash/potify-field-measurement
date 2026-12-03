@@ -14,7 +14,7 @@
 
 A button can be pressed without a PDF arriving. A PDF can arrive without the reader ever seeing the button. For a publisher making a useful thing on paper, that difference is the whole measurement question.
 
-Follow the [test request](tests/field-tracking.test.mjs) from the landing page to the file, then inspect the [Worker](src/field-worker.mjs). The SQLite fixture separates anonymous delivery counts, consent-based attribution and excluded traffic. Seven local cases are documented; no real visitor records are included.
+Follow the [test request](tests/field-tracking.test.mjs) from the landing page to the file, then inspect the [Worker](src/field-worker.mjs). The SQLite fixture separates anonymous delivery counts, consent-based attribution and excluded traffic. Ten synthetic cases cover field-card requests and the two High Life links.
 
 Run a direct-file request and a page-only visit in the fixture. Explain which counter should change in each case and why. A good correction uses synthetic requests and protects the reader’s choice. It does not turn delivery into a claim that the card was read.
 
@@ -36,7 +36,7 @@ The worker serves the Field Card using consent-aware request handling, a databas
 
 ### Verification
 
-Seven tests passed against the in-memory SQLite fixture, covering consent, delivery, exclusion rules, erasure, reporting and attribution.
+Ten tests passed against the in-memory SQLite fixture, covering consent, delivery, exclusions, erasure, reporting, attribution and nonblocking game redirects.
 
 ```sh
 node --test tests/field-tracking.test.mjs
@@ -44,14 +44,14 @@ node --test tests/field-tracking.test.mjs
 
 ### High Life campaign links
 
-The Worker also supports two fixed redirects to the High Life GitHub repository. Both share the same destination. After applying `drizzle/0001_high_life_daily.sql` on the host that runs this Worker, route these paths to it.
+The public First Cycle host serves two fixed links to the same High Life GitHub repository. Independent deployments can apply this repository’s `drizzle/0001_high_life_daily.sql` to their own compatible database.
 
-| Draft channel | Path |
+| Channel | Published link |
 | --- | --- |
-| X | `/go/high-life/x` |
-| Telegram | `/go/high-life/telegram` |
+| X | [High Life on X](https://potify-first-cycle.wile-e-coyot.chatgpt.site/go/high-life/x) |
+| Telegram | [High Life on Telegram](https://potify-first-cycle.wile-e-coyot.chatgpt.site/go/high-life/telegram) |
 
-The owner CSV at `/go/high-life/report.csv` shows the last 28 Eastern calendar days. Each qualifying GET adds one request, including repeat requests or a shared link opened on another channel. Only the date, link channel and aggregate count are stored. The route does not set a cookie. Known previews, QA, staff, HEAD requests and privacy signals are excluded. If storage is unavailable, the redirect still works and affected clicks are unmeasured. Production deployment, the gateway protecting identity headers, and the public hostname must be verified before distributing these paths.
+The [owner CSV](https://potify-first-cycle.wile-e-coyot.chatgpt.site/go/high-life/report.csv) shows the last 28 Eastern calendar days. Each qualifying GET adds one request, including repeat requests or a shared link opened on another channel. Only the date, link channel and aggregate count are stored. The route does not set a cookie. Known previews, QA, staff, HEAD requests and privacy signals are excluded. If storage is unavailable, the redirect still works and affected clicks are unmeasured. On December 3, 2026, QA-excluded requests to both published links returned 303 to the game repository. The hosted database contained `high_life_daily`, and a signed-out report request required sign-in. The isolated owner fixture exported two X requests and one Telegram request. That result describes synthetic traffic.
 
 ### Release scope
 
