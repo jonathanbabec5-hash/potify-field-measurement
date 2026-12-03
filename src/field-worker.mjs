@@ -226,6 +226,44 @@ async function report(req,url,env,now) {
   return readOnlyPage(html,'text/html; charset=utf-8',req.method,{'X-Robots-Tag':'noindex, nofollow'});
 }
 
+const HIGH_LIFE = '/go/high-life/';
+const GAME_REPOSITORY = 'https://github.com/jonathanbabec5-hash/Potify';
+
+async function highLifeRedirect(req, url, env, now) {
+  const channel = url.pathname.slice(HIGH_LIFE.length);
+  if (!['x', 'telegram', 'report.csv'].includes(channel)) return message('Unknown campaign link.', 404);
+  if (!['GET', 'HEAD'].includes(req.method)) return message('Use GET.', 405, {Allow: 'GET, HEAD'});
+  if (channel === 'report.csv') {
+    if (!req.headers.get('oai-authenticated-user-id')) {
+      return redirect('/signin-with-chatgpt?return_to=' + encodeURIComponent(url.pathname));
+    }
+    if (!isOwner(req, env)) return message('This report is restricted to the POTIFY reporting account.', 403);
+    try {
+      const [rows] = await env.DB.batch([env.DB.prepare(
+        'SELECT day_et, channel, requests FROM high_life_daily WHERE day_et BETWEEN ? AND ? ORDER BY day_et, channel'
+      ).bind(earliestDay(now), dayOf(now))]);
+      const csv = ['date_et,channel,redirect_requests', ...rows.results.map(r => [r.day_et, r.channel, r.requests].join(','))];
+      return readOnlyPage(csv.join('\r\n') + '\r\n', 'text/csv; charset=utf-8', req.method,
+        {'Content-Disposition': 'attachment; filename="high-life-redirects.csv"', 'X-Robots-Tag': 'noindex, nofollow'});
+    } catch {
+      return message('The reporting database is unavailable.', 503);
+    }
+  }
+  const flags = traffic(req, url, env);
+  if (req.method === 'GET' && !flags.qa && !flags.excluded && env.DB) {
+    try {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM high_life_daily WHERE day_et < ?').bind(dayOf(now - RETENTION)),
+        env.DB.prepare(`INSERT INTO high_life_daily(day_et,channel,requests) VALUES(?,?,1)
+          ON CONFLICT(day_et,channel) DO UPDATE SET requests=high_life_daily.requests+1`).bind(dayOf(now), channel)
+      ]);
+    } catch {
+      console.warn('High Life redirect count unavailable.');
+    }
+  }
+  return redirect(GAME_REPOSITORY, {'X-Robots-Tag': 'noindex, nofollow'});
+}
+
 export function createFieldWorker(templates, clock = () => Math.floor(Date.now()/1000)) {
   let pruneAfter=0;
   async function prune(db,now) {
@@ -242,6 +280,7 @@ export function createFieldWorker(templates, clock = () => Math.floor(Date.now()
     async fetch(req,env,ctx) {
       const url=new URL(req.url);
       const path=url.pathname;
+      if (path.startsWith(HIGH_LIFE)) return highLifeRedirect(req, url, env, clock());
       if (path.startsWith('/premiere/buds/v1/') && ['GET','HEAD'].includes(req.method)) {
         const asset=await env.ASSETS.fetch(req);
         const headers=new Headers(asset.headers);
