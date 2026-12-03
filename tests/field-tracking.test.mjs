@@ -35,9 +35,9 @@ function setup() {
     if(new URL(req.url).pathname==='/edition-files/field-card-01.pdf')return badAsset?new Response('wrong',{status:404}):new Response(bytes,{headers:{'Content-Type':'application/pdf'}});
     return new Response('known static route');
   }}};
-  function fetchPath(path,opts={}) {
+  function fetchPath(path,opts={},ctx) {
     const headers={'User-Agent':'Mozilla/5.0 iPhone',...(opts.headers||{})};
-    return app.fetch(new Request(new URL(path,origin),{...opts,headers}),env);
+    return app.fetch(new Request(new URL(path,origin),{...opts,headers}),env,ctx);
   }
   async function choice(which,query='',cookie='',headers={}) {
     return fetchPath(field+'privacy'+query,{method:'POST',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded',Cookie:cookie,...headers},body:'choice='+which});
@@ -192,4 +192,33 @@ test('High Life reporting is owner-only and loss of telemetry cannot block the r
   f.env.DB = null;
   assert.equal((await f.fetchPath(report, {headers: owner})).status, 503);
   assert.equal((await f.fetchPath(prefix + 'telegram')).headers.get('location'), 'https://github.com/jonathanbabec5-hash/Potify');
+});
+
+test('slow counters finish in the background after each High Life redirect', async () => {
+  const f = setup();
+  const original = f.env.DB;
+  let resume;
+  const hold = new Promise(resolve => { resume = resolve; });
+  f.env.DB = {...original, async batch(statements) {
+    await hold;
+    return original.batch(statements);
+  }};
+  const pending = [];
+  const ctx = {waitUntil(task) { pending.push(task); }};
+  try {
+    for (const channel of ['x', 'telegram']) {
+      const response = await Promise.race([
+        f.fetchPath('/go/high-life/' + channel, {}, ctx),
+        new Promise(resolve => setImmediate(() => resolve(null)))
+      ]);
+      assert.equal(response?.status, 303, 'navigation must finish before the database responds');
+    }
+    assert.equal(pending.length, 2);
+    assert.deepEqual(f.rows('SELECT * FROM high_life_daily'), []);
+  } finally {
+    resume();
+    await Promise.all(pending);
+  }
+  assert.deepEqual(f.rows('SELECT channel,requests FROM high_life_daily ORDER BY channel'),
+    [{channel: 'telegram', requests: 1}, {channel: 'x', requests: 1}]);
 });

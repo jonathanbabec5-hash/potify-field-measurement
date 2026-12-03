@@ -229,7 +229,19 @@ async function report(req,url,env,now) {
 const HIGH_LIFE = '/go/high-life/';
 const GAME_REPOSITORY = 'https://github.com/jonathanbabec5-hash/Potify';
 
-async function highLifeRedirect(req, url, env, now) {
+async function countHighLifeRedirect(db, now, channel) {
+  try {
+    await db.batch([
+      db.prepare('DELETE FROM high_life_daily WHERE day_et < ?').bind(dayOf(now - RETENTION)),
+      db.prepare(`INSERT INTO high_life_daily(day_et,channel,requests) VALUES(?,?,1)
+        ON CONFLICT(day_et,channel) DO UPDATE SET requests=high_life_daily.requests+1`).bind(dayOf(now), channel)
+    ]);
+  } catch {
+    console.warn('High Life redirect count unavailable.');
+  }
+}
+
+async function highLifeRedirect(req, url, env, ctx, now) {
   const channel = url.pathname.slice(HIGH_LIFE.length);
   if (!['x', 'telegram', 'report.csv'].includes(channel)) return message('Unknown campaign link.', 404);
   if (!['GET', 'HEAD'].includes(req.method)) return message('Use GET.', 405, {Allow: 'GET, HEAD'});
@@ -251,15 +263,8 @@ async function highLifeRedirect(req, url, env, now) {
   }
   const flags = traffic(req, url, env);
   if (req.method === 'GET' && !flags.qa && !flags.excluded && env.DB) {
-    try {
-      await env.DB.batch([
-        env.DB.prepare('DELETE FROM high_life_daily WHERE day_et < ?').bind(dayOf(now - RETENTION)),
-        env.DB.prepare(`INSERT INTO high_life_daily(day_et,channel,requests) VALUES(?,?,1)
-          ON CONFLICT(day_et,channel) DO UPDATE SET requests=high_life_daily.requests+1`).bind(dayOf(now), channel)
-      ]);
-    } catch {
-      console.warn('High Life redirect count unavailable.');
-    }
+    const write = countHighLifeRedirect(env.DB, now, channel);
+    if (ctx?.waitUntil) ctx.waitUntil(write);
   }
   return redirect(GAME_REPOSITORY, {'X-Robots-Tag': 'noindex, nofollow'});
 }
@@ -280,7 +285,7 @@ export function createFieldWorker(templates, clock = () => Math.floor(Date.now()
     async fetch(req,env,ctx) {
       const url=new URL(req.url);
       const path=url.pathname;
-      if (path.startsWith(HIGH_LIFE)) return highLifeRedirect(req, url, env, clock());
+      if (path.startsWith(HIGH_LIFE)) return highLifeRedirect(req, url, env, ctx, clock());
       if (path.startsWith('/premiere/buds/v1/') && ['GET','HEAD'].includes(req.method)) {
         const asset=await env.ASSETS.fetch(req);
         const headers=new Headers(asset.headers);
